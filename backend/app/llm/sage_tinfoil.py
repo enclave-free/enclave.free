@@ -12,7 +12,7 @@ import threading
 from typing import Optional
 
 import httpx
-from openai import OpenAI
+from openai import OpenAI, Timeout
 
 from .provider import LLMProvider, LLMResponse
 
@@ -44,7 +44,7 @@ class SageTinfoilProvider(LLMProvider):
         self.client = OpenAI(
             base_url=self.base_url,
             api_key=self.api_key or "not-required",
-            timeout=httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0),
+            timeout=Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0),
         )
 
     def _refresh_config(self) -> None:
