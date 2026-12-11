@@ -13,7 +13,7 @@ set -euo pipefail
 # Configuration
 QDRANT_HOST="${QDRANT_HOST:-localhost}"
 QDRANT_PORT="${QDRANT_PORT:-6333}"
-QDRANT_COLLECTION="${QDRANT_COLLECTION:-enclave_knowledge}"
+QDRANT_COLLECTION="${QDRANT_KNOWLEDGE_COLLECTION:-${QDRANT_COLLECTION:-enclave_knowledge}}"
 NEO4J_VOLUME="${NEO4J_VOLUME:-hrf-26-hackathon_neo4j_data}"
 QDRANT_VOLUME="${QDRANT_VOLUME:-hrf-26-hackathon_qdrant_data}"
 BACKUP_BASE="${BACKUP_BASE:-./backups}"

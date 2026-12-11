@@ -28,8 +28,13 @@ def embed(texts):
 
     if store.EMBEDDING_PROVIDER != "tinfoil" or store.EMBEDDING_MODEL != MODEL:
         raise RuntimeError("Expected the Tinfoil Qwen embedding configuration")
-    vectors = store.embed_texts(texts)
-    if len(vectors) != len(texts) or any(
+    # Staging runs inside the old backend, whose embed_texts discards indices.
+    response = store.get_embedding_client().embeddings.create(model=MODEL, input=texts)
+    items = sorted(response.data, key=lambda item: item.index)
+    if [item.index for item in items] != list(range(len(texts))):
+        raise ValueError("Embedding response does not match input indices")
+    vectors = [item.embedding for item in items]
+    if any(
         len(v) != 1024 or not all(map(math.isfinite, v)) or not any(v) for v in vectors
     ):
         raise ValueError("Incomplete or invalid Qwen response")
@@ -134,6 +139,8 @@ def memory_rows(container):
 
 
 def prepare_memory(args):
+    if Path(args.cache).exists():
+        raise FileExistsError("Memory cache already exists. Choose a fresh --cache path.")
     rows = memory_rows(args.postgres)
     digest = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
     vectors = backend(args.backend, "_vectors", [row["content"] for row in rows])

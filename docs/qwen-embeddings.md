@@ -11,6 +11,9 @@ summaries before the maintenance window.
 
 1. Take a recoverable backup of SQLite, Postgres, the knowledge collection,
    configuration and the running images. Verify the restore on isolated storage.
+   For Qdrant snapshots, export the backend's effective
+   `QDRANT_KNOWLEDGE_COLLECTION` in the shell running backup or restore.
+   This takes precedence over the legacy `QDRANT_COLLECTION` variable.
 2. Run from a private directory with Python 3.11+ and access to Docker.
    The script defaults to the Enclave container names. Use `--backend` and
    `--postgres` to override them. It embeds through the backend's existing
@@ -28,23 +31,36 @@ summaries before the maintenance window.
 
 ## Cut over
 
-1. Put the site in maintenance and drain traffic. Run `verify-documents` with
-   the same script and compare the digest to the staged result. If documents
-   changed, rebuild the staging collection before switching. Stop writers.
+1. Put the site in maintenance, block new writes and drain traffic. Pause job
+   producers and wait for queued and active ingests and memory writes to finish.
+   Stop background writers and keep writes paused through cutover. Leave the
+   backend container and proxy available for the migration script.
+   Run `verify-documents` and compare the digest to the staged result. If
+   verification fails or the digest differs, investigate and rebuild the unused
+   staging collection, then verify again before switching.
 2. Set `EMBEDDING_MODEL` and `TINFOIL_EMBEDDING_MODEL` to `qwen-embed-text`.
    Set `QDRANT_KNOWLEDGE_COLLECTION=enclave_knowledge_qwen` in the effective
-   backend environment and in any future carryover process. Update the saved
-   Admin embedding setting through the audited deployment configuration API.
+   backend environment, backup and restore jobs, and any future carryover
+   process. Update the saved Admin embedding setting through the audited
+   deployment configuration API.
 3. Start the new Sage with the gateway offline. Its Diesel migration preserves
    Nomic vectors for rollback. Run `python3 /path/to/scripts/migrate_qwen.py apply-memory`
    from the private directory. The backfill checks source identity, updates all
    three tables in one transaction and rebuilds their indexes. If memory changed,
-   stage a new cache using the stopped-traffic backend and retry.
+   keep writes paused and use a fresh private path for both commands. The script
+   refuses to overwrite an existing cache.
+
+   ```sh
+   python3 /path/to/scripts/migrate_qwen.py stage-memory --cache qwen-memory-retry.json
+   python3 /path/to/scripts/migrate_qwen.py apply-memory --cache qwen-memory-retry.json
+   ```
+
 4. Start the matching backend and gateway. Check the model and collection
    settings, row counts, 1,024-dimensional vectors, document access, ingests,
    multilingual search, conversation recall and chat. Reopen traffic once verified.
-   Remove the private cache. Keep the original index and columns through the
-   rollback window, then retire them according to the installation's retention policy.
+   Remove all private cache files, including stale copies. Keep the original
+   index and columns through the rollback window, then retire them according
+   to the installation's retention policy.
 
 ## Roll back before reopening
 

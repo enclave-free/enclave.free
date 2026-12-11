@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -30,17 +31,37 @@ class QwenTests(unittest.TestCase):
             get.return_value.embeddings.create.assert_called_once_with(
                 model="qwen-embed-text", input=["a", "b"])
 
+    def test_staging_orders_vectors_even_on_legacy_backend(self):
+        with patch.object(store, "get_embedding_client") as get, \
+                patch.object(store, "embed_texts", side_effect=AssertionError("legacy helper")):
+            get.return_value.embeddings.create.return_value.data = [
+                SimpleNamespace(index=i, embedding=[float(i + 1)] * 1024) for i in [1, 0]
+            ]
+            self.assertEqual([v[0] for v in migration.embed(["a", "b"])], [1, 2])
+            get.return_value.embeddings.create.assert_called_once_with(
+                model="qwen-embed-text", input=["a", "b"])
+
     def test_refuses_wrong_shape_or_indices(self):
         with patch.object(store, "get_embedding_client") as get:
-            for indices, dim in [([0, 1], 768), ([0, 0], 1024), ([1], 1024)]:
+            for indices, dim in [([0, 1], 768), ([0, 0], 1024), ([1], 1024), ([0, 2], 1024)]:
                 get.return_value.embeddings.create.return_value.data = [
                     SimpleNamespace(index=i, embedding=[1.0] * dim) for i in indices
                 ]
                 with self.assertRaises(ValueError):
                     store.embed_texts(["a", "b"])
+                with self.assertRaises(ValueError):
+                    migration.embed(["a", "b"])
+
+    def test_existing_cache_rejected_before_embedding(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(migration, "backend") as backend:
+            path = Path(tmp) / "vectors.json"
+            path.write_text("original")
+            with self.assertRaisesRegex(FileExistsError, "fresh --cache"):
+                migration.prepare_memory(SimpleNamespace(cache=path))
+            backend.assert_not_called()
+            self.assertEqual(path.read_text(), "original")
 
     def test_invalid_backfill_fails_before_sql(self):
-        import tempfile
         with tempfile.TemporaryDirectory() as tmp, patch.object(migration, "memory_rows") as rows, \
                 patch.object(migration, "sql") as sql:
             path = Path(tmp) / "vectors.json"
@@ -52,6 +73,9 @@ class QwenTests(unittest.TestCase):
 
     def test_invalid_vectors_rejected(self):
         for value in [float("nan"), float("inf"), 0.0]:
-            with patch.object(store, "embed_texts", return_value=[[value] * 1024]):
+            with patch.object(store, "get_embedding_client") as get:
+                get.return_value.embeddings.create.return_value.data = [
+                    SimpleNamespace(index=0, embedding=[value] * 1024)
+                ]
                 with self.assertRaises(ValueError):
                     migration.embed(["example"])
