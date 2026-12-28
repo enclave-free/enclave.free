@@ -359,6 +359,8 @@ The app uses a warm neutral color palette with blue accents. Theme variables are
 
 ## Building
 
+Run `npm run typecheck` for an incremental TypeScript check without bundling. The frontend keeps its cache in `.cache/tsc/` within this checkout.
+
 ```bash
 npm run build
 ```
